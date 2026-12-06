@@ -1,4 +1,5 @@
 // App Store Connect: fills the version page from store/appstore/ (listing.json + screenshots).
+// STEP=submit sends the open version to App Review (only on M's go; release stays MANUAL).
 // STEP=status only reads. STEP=fill writes text, categories, age rating, price, screenshots and the build.
 // STEP=reviewer makes the review login in the app's own sign-in and sends its verification email;
 // STEP=verify takes that email's code, then puts the login in the review details.
@@ -78,6 +79,19 @@ async function main() {
   console.log('availability', avail ? JSON.stringify(avail.data.attributes) : 'not set');
   if (!price || !avail) problems -= (!price) + (!avail); // missing ones are filled below
 
+  // submit: sends the open version (build already attached by fill) to App Review. Release stays MANUAL.
+  if (STEP === 'submit') {
+    if (!ver) { console.log('PROBLEM no open version to submit'); process.exit(1); }
+    const b = await api(`appStoreVersions/${ver.id}/build`, {}, true);
+    if (!b || !b.data) { console.log('PROBLEM no build attached to', ver.attributes.versionString); process.exit(1); }
+    let sub = (await api(`reviewSubmissions?filter[app]=${app.id}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW`)).data[0];
+    if (!sub) sub = (await send('POST', 'reviewSubmissions', { data: { type: 'reviewSubmissions', attributes: { platform: 'IOS' }, relationships: { app: rel('apps', app.id) } } }, false)).data;
+    const item = await send('POST', 'reviewSubmissionItems', { data: { type: 'reviewSubmissionItems', relationships: { reviewSubmission: rel('reviewSubmissions', sub.id), appStoreVersion: rel('appStoreVersions', ver.id) } } });
+    console.log('submission item', item ? 'added' : 'not added (may already be in it)');
+    const done = await send('PATCH', `reviewSubmissions/${sub.id}`, { data: { type: 'reviewSubmissions', id: sub.id, attributes: { submitted: true } } }, false);
+    console.log('submitted for review', ver.attributes.versionString, 'build', b.data.attributes.version, done ? 'yes' : 'no');
+    return;
+  }
   if (STEP === 'status') {
     if (ver) {
       const vl = (await api(`appStoreVersions/${ver.id}/appStoreVersionLocalizations`)).data;

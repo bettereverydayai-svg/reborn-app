@@ -1,11 +1,11 @@
 # App Store page: status (read only), fill (text, screenshots, age rating, price, build),
-# reviewer / verify (review login in the app's own sign-in). Never submits for review.
+# reviewer / verify (review login in the app's own sign-in), submit (only on M's go).
 name: iPhone App Store page
 on:
   workflow_dispatch:
     inputs:
       step:
-        description: "status, fill, reviewer, verify or release (release only when M asks)"
+        description: "status, fill, submit, reviewer, verify or release (submit/release only on M's go)"
         default: status
       build:
         description: 'Build number to attach (blank = newest processed)'
