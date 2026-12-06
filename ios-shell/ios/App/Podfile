@@ -26,6 +26,8 @@ target 'App' do
   capacitor_pods
   # Google sign-in inside the Firebase auth plugin (kept outside capacitor_pods, which cap sync rewrites)
   pod 'CapacitorFirebaseAuthentication/Google', :path => '../../node_modules/@capacitor-firebase/authentication'
+  # Meta SDK: reports installs/app opens to Meta so iPhone app-install ads can run (no login, no IDFA, no tracking prompt)
+  pod 'FBSDKCoreKit', '~> 18.0'
 end
 
 post_install do |installer|

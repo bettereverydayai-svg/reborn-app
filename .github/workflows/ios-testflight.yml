@@ -3,13 +3,14 @@
 # Everything secret comes from encrypted repository secrets, never from files in this public repo:
 #   ASC_KEY_P8          App Store Connect API key (Admin role): the .p8 file's text
 #   GOOGLE_SERVICE_INFO_PLIST                     Firebase iOS config file's text (GoogleService-Info.plist)
+#   FB_CLIENT_TOKEN     Meta app client token (Meta for Developers > app 1860676501877519 > Settings > Advanced)
 name: iPhone to TestFlight
 on:
   workflow_dispatch:
     inputs:
       version:
         description: App version shown in the App Store (e.g. 1.0.0)
-        default: "1.0.0"
+        default: "1.0.2"
       runner:
         description: Mac machine (macos-15, or macos-15-intel when the Apple-chip queue is full)
         default: macos-15
@@ -42,6 +43,12 @@ jobs:
           printf '%s\n' "$GSI" > ios/App/App/GoogleService-Info.plist
           REV=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" ios/App/App/GoogleService-Info.plist)
           sed -i '' "s#REVERSED_CLIENT_ID_PLACEHOLDER#$REV#" ios/App/App/Info.plist
+      - name: Meta SDK client token
+        env:
+          FBT: ${{ secrets.FB_CLIENT_TOKEN }}
+        run: |
+          if [ -z "$FBT" ]; then echo "::error::Repository secret FB_CLIENT_TOKEN is missing (Meta app 1860676501877519 > Settings > Advanced > Client token)"; exit 1; fi
+          sed -i '' "s#FB_CLIENT_TOKEN_PLACEHOLDER#$FBT#" ios/App/App/Info.plist
       - name: Copy web files and install pods
         run: npx cap sync ios
       - name: API key
