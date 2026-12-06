@@ -79,6 +79,45 @@ async function main() {
   console.log('availability', avail ? JSON.stringify(avail.data.attributes) : 'not set');
   if (!price || !avail) problems -= (!price) + (!avail); // missing ones are filled below
 
+  // stats: App Store download numbers. Sales summary when VENDOR is given; Analytics Reports (ongoing request) otherwise.
+  if (STEP === 'stats') {
+    const zlib = await import('node:zlib');
+    const V = process.env.VENDOR || '';
+    if (V) {
+      for (let d = 1; d <= 8; d++) {
+        const day = new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+        const url = `https://api.appstoreconnect.apple.com/v1/salesReports?filter[frequency]=DAILY&filter[reportType]=SALES&filter[reportSubType]=SUMMARY&filter[version]=1_1&filter[vendorNumber]=${V}&filter[reportDate]=${day}`;
+        const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token(), Accept: 'application/a-gzip' } });
+        if (!r.ok) { console.log('sales', day, r.status, (await r.text()).slice(0, 200)); continue; }
+        const rows = zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString().split('\n').filter(Boolean);
+        const h = rows[0].split('\t'); const iU = h.indexOf('Units'), iT = h.indexOf('Product Type Identifier'), iC = h.indexOf('Country Code'), iS = h.indexOf('SKU');
+        let n = 0; const by = {};
+        for (const line of rows.slice(1)) { const c = line.split('\t'); if (!/^1/.test(c[iT])) continue; const u = +c[iU]; n += u; by[c[iC]] = (by[c[iC]] || 0) + u; }
+        console.log('DOWNLOADS', day, n, JSON.stringify(by));
+      }
+    }
+    const reqs = (await api(`apps/${app.id}/analyticsReportRequests`, {}, true))?.data || [];
+    console.log('analytics requests', reqs.map((x) => x.attributes.accessType + (x.attributes.stoppedDueToInactivity ? ' stopped' : '')).join(', ') || 'none');
+    let req = reqs.find((x) => x.attributes.accessType === 'ONGOING' && !x.attributes.stoppedDueToInactivity);
+    if (!req) { req = (await send('POST', 'analyticsReportRequests', { data: { type: 'analyticsReportRequests', attributes: { accessType: 'ONGOING' }, relationships: { app: rel('apps', app.id) } } }))?.data; console.log('made ongoing analytics request', req ? req.id : 'failed'); return; }
+    const reps = (await api(`analyticsReportRequests/${req.id}/reports?filter[category]=APP_STORE_ENGAGEMENT,COMMERCE&limit=200`, {}, true))?.data || [];
+    console.log('reports', reps.map((x) => x.attributes.name).join(' | '));
+    const want = reps.find((x) => /App Downloads Standard/i.test(x.attributes.name)) || reps.find((x) => /Downloads/i.test(x.attributes.name));
+    if (!want) return;
+    const inst = (await api(`analyticsReports/${want.id}/instances?filter[granularity]=DAILY&limit=10`, {}, true))?.data || [];
+    const totals = {};
+    for (const i of inst) {
+      const segs = (await api(`analyticsReportInstances/${i.id}/segments`, {}, true))?.data || [];
+      for (const sg of segs) {
+        const buf = Buffer.from(await (await fetch(sg.attributes.url)).arrayBuffer());
+        const rows = zlib.gunzipSync(buf).toString().split('\n').filter(Boolean);
+        const h = rows[0].split('\t'); const iD = h.indexOf('Date'), iC = h.indexOf('Counts'), iK = h.indexOf('Download Type'), iTer = h.indexOf('Territory');
+        for (const line of rows.slice(1)) { const c = line.split('\t'); const k = `${c[iD]} ${c[iK]}`; totals[k] = (totals[k] || 0) + (+c[iC] || 0); }
+      }
+    }
+    for (const k of Object.keys(totals).sort()) console.log('ANALYTICS', k, totals[k]);
+    return;
+  }
   // submit: sends the open version (build already attached by fill) to App Review. Release stays MANUAL.
   if (STEP === 'submit') {
     if (!ver) { console.log('PROBLEM no open version to submit'); process.exit(1); }
